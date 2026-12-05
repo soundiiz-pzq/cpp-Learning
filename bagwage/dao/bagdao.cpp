@@ -6,11 +6,13 @@
 #include <QSqlQuery>
 #include <QVariant>
 
+// 获取主数据库连接
 static QSqlDatabase mainDb()
 {
     return QSqlDatabase::database(QLatin1String(DatabaseManager::kMainConnection), false);
 }
 
+// 获取所有书包信息
 QList<Bag> BagDao::listAll()
 {
     QList<Bag> result;
@@ -34,6 +36,7 @@ QList<Bag> BagDao::listAll()
     return result;
 }
 
+// 获取所有书包及其处理计数
 QList<BagSummary> BagDao::listAllWithPriceCount()
 {
     QList<BagSummary> result;
@@ -43,7 +46,7 @@ QList<BagSummary> BagDao::listAllWithPriceCount()
         return result;
     }
 
-    // LEFT JOIN：没配任何单价的书包也要出现在列表里（计数为 0）
+    // 左连接：没有单价的书包也会显示，计数为 0
     QSqlQuery q(db);
     const QString sql = QStringLiteral(
         "SELECT b.id, b.name, COUNT(bp.id) "
@@ -63,6 +66,7 @@ QList<BagSummary> BagDao::listAllWithPriceCount()
     return result;
 }
 
+// 根据ID获取书包信息
 bool BagDao::findById(int id, Bag *out)
 {
     QSqlDatabase db = mainDb();
@@ -89,6 +93,7 @@ bool BagDao::findById(int id, Bag *out)
     return true;
 }
 
+// 插入新的书包信息
 bool BagDao::insert(Bag *out)
 {
     QSqlDatabase db = mainDb();
@@ -108,6 +113,7 @@ bool BagDao::insert(Bag *out)
     return true;
 }
 
+// 更新书包信息
 bool BagDao::update(const Bag &b)
 {
     QSqlDatabase db = mainDb();
@@ -131,6 +137,7 @@ bool BagDao::update(const Bag &b)
     return true;
 }
 
+// 删除书包
 bool BagDao::remove(int id)
 {
     QSqlDatabase db = mainDb();
@@ -149,6 +156,7 @@ bool BagDao::remove(int id)
     return true;
 }
 
+// 获取订单数量
 int BagDao::countOrders(int bagId)
 {
     QSqlDatabase db = mainDb();
@@ -167,6 +175,7 @@ int BagDao::countOrders(int bagId)
     return q.value(0).toInt();
 }
 
+// 获取处理数量
 int BagDao::countBagProcesses(int bagId)
 {
     QSqlDatabase db = mainDb();
@@ -185,6 +194,7 @@ int BagDao::countBagProcesses(int bagId)
     return q.value(0).toInt();
 }
 
+// 获取书包名称
 QString BagDao::nameOf(int id)
 {
     Bag b;

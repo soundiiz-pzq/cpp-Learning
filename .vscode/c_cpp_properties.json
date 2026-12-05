@@ -1,0 +1,69 @@
+{
+    // 配置文件根节点，包含多个编译器配置方案
+    "configurations": [
+        {
+            // 配置方案1：Qt5.9.1 MinGW32环境
+            "name": "Qt5.9.1 MinGW32",
+            "includePath": [
+                // 工作区所有文件路径
+                "${workspaceFolder}/**",
+                // Qt主目录包含路径（由 BAGWAGE_QTDIR 环境变量给出）
+                "${env:BAGWAGE_QTDIR}/include/**",
+                // Qt Charts特定包含路径
+                "${env:BAGWAGE_QTDIR}/include/QtCharts",
+                // MinGW工具链的C++标准库包含路径
+                "${env:BAGWAGE_MINGW}/i686-w64-mingw32/include/**"
+            ],
+            "defines": [
+                // Windows程序定义
+                "UNICODE",
+                "_UNICODE",
+                // Qt核心模块定义
+                "QT_CORE_LIB",
+                "QT_GUI_LIB",
+                "QT_WIDGETS_LIB",
+                "QT_SQL_LIB",
+                "QT_CHARTS_LIB"
+            ],
+            "compilerPath": "${env:BAGWAGE_MINGW}/bin/g++.exe",
+            "cStandard": "c11",
+            "cppStandard": "c++11",
+            "intelliSenseMode": "windows-gcc-x86"
+        },
+        {
+            // 配置方案2：MSVC x64 (VS2022 BuildTools)
+            "name": "MSVC x64 (VS2022 BuildTools)",
+            "includePath": [
+                "${workspaceFolder}/**"
+            ],
+            "defines": [
+                "UNICODE",
+                "_UNICODE",
+                // 禁用CRT安全警告
+                "_CRT_SECURE_NO_WARNINGS"
+            ],
+            "compilerPath": "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe",
+            "cStandard": "c17",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "windows-msvc-x64"
+        },
+        {
+            // 配置方案3：MSVC x86 (32bit)
+            "name": "MSVC x86 (32bit)",
+            "includePath": [
+                "${workspaceFolder}/**"
+            ],
+            "defines": [
+                "UNICODE",
+                "_UNICODE",
+                "_CRT_SECURE_NO_WARNINGS"
+            ],
+            "compilerPath": "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx86/x86/cl.exe",
+            "cStandard": "c17",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "windows-msvc-x86"
+        }
+    ],
+    // 文件版本号
+    "version": 4
+}

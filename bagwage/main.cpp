@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QStringList>
@@ -47,6 +48,9 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("bagwage"));
     app.setOrganizationName(QStringLiteral("bagwage"));
+    // 任务栏 / 标题栏图标：exe 内嵌图标由 bagwage.rc 提供，
+    // 窗口图标需要从 Qt 资源里再取一次（同一个 .ico）。
+    app.setWindowIcon(QIcon(QStringLiteral(":/resources/app.ico")));
 
     // 1) Qt 自带翻译：QMessageBox 自己的文案（如「确定」「取消」）
     //    先找程序目录下的 translations（打包后就是它），再退回 Qt 安装目录（开发机）

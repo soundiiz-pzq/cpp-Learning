@@ -95,25 +95,48 @@ QList<WageBreakdown> WageService::breakdown(int empId, const QString &month) con
     WageDao dao;
     const QList<WageDetailLine> lines = dao.monthLines(month);
 
-    QHash<int, int> indexOfProcess;
+    // 聚合键 = 工序 + 书包 + 单价（按分取整）。
+    //
+    // 必须带上单价这一段：明细存的是「保存那一刻的单价快照」，同一员工
+    // 做同一道工序、甚至同一款书包，也可能因为调过价而出现两个不同的价。
+    // 只按工序（旧实现）或只按「书包+工序」聚合，都会把不同单价的数量并到
+    // 一行，于是「小计 ÷ 数量」对不上「单价」列。按这三段聚合后，
+    // 每一行都严格满足「小计 = 数量 × 单价」。
+    QHash<QString, int> indexOfRow;
     for (int i = 0; i < lines.size(); ++i) {
         const WageDetailLine &line = lines.at(i);
         if (line.empId != empId || !line.priced)
             continue;
 
-        if (!indexOfProcess.contains(line.processId)) {
+        const qint64 priceCents = qRound64(line.unitPrice * 100.0);
+        const QString key = QStringLiteral("%1:%2:%3")
+                                .arg(line.processId)
+                                .arg(line.bagId)
+                                .arg(priceCents);
+        if (!indexOfRow.contains(key)) {
             WageBreakdown b;
             b.processId = line.processId;
             b.processName = line.processName;
-            b.unitPrice = line.unitPrice;
-            indexOfProcess.insert(line.processId, result.size());
+            b.bagId = line.bagId;
+            b.bagName = line.bagName;
+            b.unitPrice = double(priceCents) / 100.0;   // 与 amountCents 同一口径
+            indexOfRow.insert(key, result.size());
             result << b;
         }
 
-        WageBreakdown &b = result[indexOfProcess.value(line.processId)];
+        WageBreakdown &b = result[indexOfRow.value(key)];
         b.totalQty += line.qty;
         b.amountCents += centsOf(line.qty, line.unitPrice);
     }
 
+    // 工序顺序稳定；同一工序下先按书包名、再按单价排
+    std::sort(result.begin(), result.end(),
+              [](const WageBreakdown &a, const WageBreakdown &b) {
+                  if (a.processId != b.processId)
+                      return a.processId < b.processId;
+                  if (a.bagName != b.bagName)
+                      return a.bagName < b.bagName;
+                  return a.unitPrice < b.unitPrice;
+              });
     return result;
 }

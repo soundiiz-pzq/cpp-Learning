@@ -30,3 +30,6 @@ config.local.*
 
 # ===== 打包中间目录 =====
 .package-build/
+
+# ===== 本地 AI 助手配置（不属于工程内容） =====
+.continue/

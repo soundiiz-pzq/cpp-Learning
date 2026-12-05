@@ -1,0 +1,31 @@
+{
+    // 文件编码设置为UTF-8
+    "files.encoding": "utf8",
+    // 自动猜测文件编码
+    "files.autoGuessEncoding": true,
+    // 设置默认终端为PowerShell
+    "terminal.integrated.defaultProfile.windows": "PowerShell",
+    // 设置终端环境变量，添加Qt和MinGW的二进制目录（由 BAGWAGE_QTDIR / BAGWAGE_MINGW 给出）
+    "terminal.integrated.env.windows": {
+        "PATH": "${env:BAGWAGE_QTDIR}\\bin;${env:BAGWAGE_MINGW}\\bin;${env:PATH}"
+    },
+    // 默认C++编译器路径，指向MinGW的g++
+    "C_Cpp.default.compilerPath": "${env:BAGWAGE_MINGW}/bin/g++.exe",
+    // 默认C++标准版本
+    "C_Cpp.default.cppStandard": "c++11",
+    // 启用错误提示
+    "C_Cpp.errorSquiggles": "enabled",
+    // 文件关联设置，指定.pro和.pri文件类型
+    "files.associations": {
+        "*.pro": "makefile",
+        "*.pri": "makefile"
+    },
+    // 搜索排除规则，排除生成的文件和目录
+    "search.exclude": {
+        "**/*.o": true, // 排除所有.o文件
+        "**/Makefile*": true, // 排除所有Makefile相关文件
+        "**/moc_*.cpp": true, // 排除所有moc_*.cpp文件
+        "**/moc_*.h": true, // 排除所有moc_*.h文件
+        "**/ui_*.h": true // 排除所有ui_*.h文件
+    }
+}

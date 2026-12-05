@@ -10,12 +10,26 @@ QT += core gui widgets sql charts
 CONFIG += c++11 release
 CONFIG -= app_bundle debug_and_release
 
+# MSVC：源码是 UTF-8（含中文注释和字符串），不显式声明会被按 GBK 解析，
+# 报 C2001 / C4819。MinGW 不需要这个开关（默认就按 UTF-8 读）。
+msvc {
+    QMAKE_CFLAGS   += /utf-8
+    QMAKE_CXXFLAGS += /utf-8
+}
+
 # 开发构建带控制台，方便看 --selftest 的输出；
 # 打包时用 qmake "CONFIG+=package" 去掉黑框（GUI 程序不要控制台）
 !contains(CONFIG, package): CONFIG += console
 
 TEMPLATE = app
 TARGET   = bagwage
+VERSION  = 1.0.0.0
+
+# Windows 资源：应用图标 + 文件属性（右键「属性 → 详细信息」可见）
+RC_FILE  = bagwage.rc
+
+# 图标同时打进 Qt 资源，供 QApplication::setWindowIcon 使用
+RESOURCES += resources.qrc
 
 # 源码按层放进子目录；INCLUDEPATH 只加工程根目录，
 # include 时写全相对路径（如 "db/dbmanager.h"），避免同名头文件撞车。
@@ -45,8 +59,7 @@ SOURCES += \
     ui/chartpage.cpp \
     ui/employeedialog.cpp \
     ui/orderdialog.cpp \
-    ui/processdialog.cpp \
-    ui/placeholderpage.cpp
+    ui/processdialog.cpp
 
 HEADERS += \
     selftest.h \
@@ -73,5 +86,4 @@ HEADERS += \
     ui/chartpage.h \
     ui/employeedialog.h \
     ui/orderdialog.h \
-    ui/processdialog.h \
-    ui/placeholderpage.h
+    ui/processdialog.h

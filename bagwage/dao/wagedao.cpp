@@ -44,12 +44,16 @@ QList<WageDetailLine> WageDao::monthLines(const QString &month)
         return result;
     }
 
-    // 单价取「订单的书包 × 明细的工序」：书包没配这道工序的价时 bp.price 为 NULL
+    // 单价口径：明细里的快照价优先，没有快照（老数据/直接写库的行）才退回
+    // 「订单的书包 × 明细的工序」当前价；两者都没有时 bp.price 为 NULL。
+    // 快照列加在最后一列，前面 0-8 的下标不受影响。
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
         "SELECT d.emp_id, e.name, d.process_id, p.name, COALESCE(b.name, ''), "
-        "       d.work_date, d.qty, COALESCE(bp.price, 0.0), "
-        "       CASE WHEN bp.id IS NULL THEN 0 ELSE 1 END "
+        "       d.work_date, d.qty, COALESCE(d.unit_price, bp.price, 0.0), "
+        "       CASE WHEN d.unit_price IS NOT NULL THEN 1 "
+        "            WHEN bp.id IS NULL THEN 0 ELSE 1 END, "
+        "       o.bag_id "
         "FROM order_detail d "
         "JOIN employee e ON e.id = d.emp_id "
         "JOIN process p ON p.id = d.process_id "
@@ -74,6 +78,7 @@ QList<WageDetailLine> WageDao::monthLines(const QString &month)
         line.qty = q.value(6).toInt();
         line.unitPrice = q.value(7).toDouble();
         line.priced = (q.value(8).toInt() == 1);
+        line.bagId = q.value(9).toInt();
         result << line;
     }
     return result;

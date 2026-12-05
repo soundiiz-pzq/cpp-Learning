@@ -147,6 +147,18 @@ ServiceResult OrderService::save(Order *order, QList<OrderDetail> details)
     if (!detailCheck.ok)
         return detailCheck;
 
+    // 把「此刻的单价」写进每条明细，之后调整书包单价不会改写已保存的工资。
+    // validateDetails() 已经确认每条明细都能查到价，这里失败只可能是保存前
+    // 刚好有人改了价，报一句人话让用户刷新重试。
+    BagProcessDao priceDao;
+    for (int i = 0; i < details.size(); ++i) {
+        double price = 0.0;
+        if (!priceDao.findPrice(order->bagId, details.at(i).processId, &price))
+            return ServiceResult::failure(
+                QStringLiteral("第 %1 条明细：读取单价失败，请刷新后重试").arg(i + 1));
+        details[i].unitPrice = price;
+    }
+
     Transaction tx;
     if (!tx.begin())
         return ServiceResult::failure(QStringLiteral("开启事务失败：%1").arg(tx.lastError()));

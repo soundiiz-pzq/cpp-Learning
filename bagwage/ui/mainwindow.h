@@ -14,9 +14,7 @@ class QTableWidget;
 class QTabWidget;
 class QPushButton;
 
-// 主窗口：承载各功能页。
-// 已完成：员工、工序、书包（含单价表）。
-// 其余页是占位页，实现时换成真页面即可。
+// 主窗口：承载各功能页（员工、工序、书包、订单、工资、图表）。
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -65,9 +63,6 @@ private:
     QWidget *createBagPage();
     QWidget *createOrderPage();
     QWidget *createWagePage();
-    QWidget *makePlaceholderPage(const QString &title,
-                                 const QString &summary,
-                                 const QStringList &todo);
 
     bool loadBagPriceMap(QList<Bag> *bags, QHash<int, QList<BagProcess> > *pricesByBag);
     void populateOrderEmployeeFilter();

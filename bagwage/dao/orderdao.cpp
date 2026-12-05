@@ -49,12 +49,12 @@ QList<OrderSummary> OrderDao::listSummaries()
         return result;
     }
 
-    // 合计金额取 bag_process 的单价（书包×工序），不是 process.price
+    // 合计金额：明细快照价优先，没有快照才用 bag_process 现价（不是 process.price）
     QSqlQuery q(db);
     const QString sql = QStringLiteral(
         "SELECT o.id, COALESCE(o.order_date, ''), o.bag_id, COALESCE(b.name, '(已删除)'), "
         "       o.floor, o.qty, COUNT(d.id) AS detail_count, "
-        "       COALESCE(SUM(d.qty * bp.price), 0.0) AS total_amount "
+        "       COALESCE(SUM(d.qty * COALESCE(d.unit_price, bp.price)), 0.0) AS total_amount "
         "FROM orders o "
         "LEFT JOIN bag b ON b.id = o.bag_id "
         "LEFT JOIN order_detail d ON d.order_id = o.id "
@@ -248,7 +248,7 @@ QList<OrderSummary> OrderDao::pageSummaries(int pageIndex, int pageSize, int emp
     const QString sql = QStringLiteral(
         "SELECT o.id, COALESCE(o.order_date, ''), o.bag_id, COALESCE(b.name, '(已删除)'), "
         "       o.floor, o.qty, COUNT(d.id) AS detail_count, "
-        "       COALESCE(SUM(d.qty * bp.price), 0.0) AS total_amount "
+        "       COALESCE(SUM(d.qty * COALESCE(d.unit_price, bp.price)), 0.0) AS total_amount "
         "FROM orders o "
         "LEFT JOIN bag b ON b.id = o.bag_id "
         "LEFT JOIN order_detail d ON d.order_id = o.id "

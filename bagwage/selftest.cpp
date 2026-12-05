@@ -139,6 +139,17 @@ void testSchema()
     }
     check(hasOrderDate, QStringLiteral("orders 表有 order_date 列（阶段③要用）"));
 
+    // 计件单价快照列：新库建表时就有，老库由 ensureSchema 的轻量迁移补上
+    bool hasDetailPrice = false;
+    QSqlQuery priceInfo(db);
+    if (priceInfo.exec(QStringLiteral("PRAGMA table_info(order_detail)"))) {
+        while (priceInfo.next()) {
+            if (priceInfo.value(1).toString() == QLatin1String("unit_price"))
+                hasDetailPrice = true;
+        }
+    }
+    check(hasDetailPrice, QStringLiteral("order_detail 表有 unit_price 单价快照列"));
+
     // 外键：引用不存在的员工必须被拒
     QSqlQuery bad(db);
     const bool inserted = bad.exec(QStringLiteral(
@@ -344,6 +355,19 @@ double priceOfProcess(int bagId, int processId)
     if (!q.exec() || !q.next())
         return -1.0;
     return q.value(0).toDouble();
+}
+
+// 某员工某月的工资（分）；查不到返回 -1
+qint64 wageCentsOf(const QString &month, int empId)
+{
+    WageService service;
+    QList<WageDetailLine> unpriced;
+    const QList<WageSummary> rows = service.monthlySummary(month, &unpriced);
+    for (int i = 0; i < rows.size(); ++i) {
+        if (rows.at(i).empId == empId)
+            return rows.at(i).totalCents;
+    }
+    return -1;
 }
 
 void testBagBasics()
@@ -1247,6 +1271,219 @@ void testWageSummary()
           QStringLiteral("浮点单价按分取整（0.1×3=30 分，0.29=29 分）"));
 }
 
+// 回归（需求「工资构成」）：同一员工、同一道工序、两款书包单价不同时，
+// 构成必须拆成两行，且每行都满足「小计 = 数量 × 单价」。
+void testWageBreakdownMixedBags()
+{
+    BagService bagService;
+    ProcessService processService;
+    EmployeeService employeeService;
+    OrderService orderService;
+    WageService service;
+
+    Employee emp;
+    emp.name = QStringLiteral("混合单价员工");
+    emp.floor = QStringLiteral("8F");
+    employeeService.save(&emp);
+
+    Process p;
+    p.name = QStringLiteral("混合单价工序");
+    p.price = 0.1;   // 通用单价只作参考，不参与工资计算
+    processService.save(&p);
+
+    const QString bagNames[2] = {QStringLiteral("混合价书包A"),
+                                 QStringLiteral("混合价书包B")};
+    const double bagPrices[2] = {0.45, 0.60};
+    const int bagQtys[2] = {290, 240};
+    int bagIds[2] = {0, 0};
+
+    for (int i = 0; i < 2; ++i) {
+        Bag bag;
+        bag.name = bagNames[i];
+        QList<BagProcess> prices;
+        BagProcess bp;
+        bp.processId = p.id;
+        bp.price = bagPrices[i];
+        prices << bp;
+        check(bagService.save(&bag, prices).ok,
+              QStringLiteral("准备 %1（%2）").arg(bagNames[i], QString::number(bagPrices[i], 'f', 2)));
+        bagIds[i] = bag.id;
+
+        Order o;
+        o.bagId = bag.id;
+        o.floor = QStringLiteral("8F");
+        o.qty = bagQtys[i];
+        o.orderDate = QStringLiteral("2025-05-02");
+
+        QList<OrderDetail> details;
+        OrderDetail d;
+        d.empId = emp.id;
+        d.processId = p.id;
+        d.qty = bagQtys[i];
+        d.workDate = QStringLiteral("2025-05-10");
+        details << d;
+        check(orderService.save(&o, details).ok,
+              QStringLiteral("保存 %1 的计件明细（%2 件）")
+                  .arg(bagNames[i]).arg(bagQtys[i]));
+    }
+
+    check(wageCentsOf(QStringLiteral("2025-05"), emp.id) == 27450,
+          QStringLiteral("汇总 = 290×0.45 + 240×0.60 = %1 分")
+              .arg(wageCentsOf(QStringLiteral("2025-05"), emp.id)));
+
+    const QList<WageBreakdown> rows = service.breakdown(emp.id, QStringLiteral("2025-05"));
+    check(rows.size() == 2,
+          QStringLiteral("同一工序两款书包 → 构成 2 行（实际 %1 行）").arg(rows.size()));
+
+    qint64 sum = 0;
+    bool eachRowConsistent = !rows.isEmpty();
+    for (int i = 0; i < rows.size(); ++i) {
+        const WageBreakdown &row = rows.at(i);
+        sum += row.amountCents;
+        if (row.amountCents != qint64(row.totalQty) * qint64(qRound64(row.unitPrice * 100.0)))
+            eachRowConsistent = false;
+    }
+    check(eachRowConsistent, QStringLiteral("每行都满足「小计 = 数量 × 单价」"));
+    check(sum == 27450, QStringLiteral("两行小计之和 = 汇总金额（%1 分）").arg(sum));
+
+    if (rows.size() == 2) {
+        check(rows.at(0).bagId == bagIds[0]
+                  && qAbs(rows.at(0).unitPrice - 0.45) < 1e-9
+                  && rows.at(0).totalQty == 290 && rows.at(0).amountCents == 13050,
+              QStringLiteral("第 1 行：书包A 290 × 0.45 = 130.50"));
+        check(rows.at(1).bagId == bagIds[1]
+                  && qAbs(rows.at(1).unitPrice - 0.60) < 1e-9
+                  && rows.at(1).totalQty == 240 && rows.at(1).amountCents == 14400,
+              QStringLiteral("第 2 行：书包B 240 × 0.60 = 144.00"));
+        check(rows.at(0).bagName == bagNames[0] && rows.at(1).bagName == bagNames[1],
+              QStringLiteral("构成行带上书包名"));
+    }
+}
+
+// 回归（需求「计件工资核算」）：单价快照。
+// 改书包单价不能改写已保存明细的工资；新明细用新价；编辑订单按编辑时的价重算。
+void testPriceSnapshot()
+{
+    BagService bagService;
+    ProcessService processService;
+    EmployeeService employeeService;
+    OrderService orderService;
+    WageService service;
+    QSqlDatabase db = QSqlDatabase::database(QLatin1String(DatabaseManager::kMainConnection));
+
+    Employee emp;
+    emp.name = QStringLiteral("快照员工");
+    emp.floor = QStringLiteral("9F");
+    employeeService.save(&emp);
+
+    Process p;
+    p.name = QStringLiteral("快照工序");
+    p.price = 0.1;
+    processService.save(&p);
+
+    Bag bag;
+    bag.name = QStringLiteral("快照书包");
+    QList<BagProcess> prices;
+    BagProcess bp;
+    bp.processId = p.id;
+    bp.price = 0.50;
+    prices << bp;
+    check(bagService.save(&bag, prices).ok, QStringLiteral("准备快照书包（0.50）"));
+
+    Order first;
+    first.bagId = bag.id;
+    first.floor = QStringLiteral("9F");
+    first.qty = 10;
+    first.orderDate = QStringLiteral("2025-06-01");
+
+    QList<OrderDetail> details;
+    OrderDetail d;
+    d.empId = emp.id;
+    d.processId = p.id;
+    d.qty = 10;
+    d.workDate = QStringLiteral("2025-06-10");
+    details << d;
+    check(orderService.save(&first, details).ok, QStringLiteral("按 0.50 保存第一张订单"));
+
+    // 写入时确实落了快照
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT unit_price FROM order_detail WHERE order_id = ?"));
+        q.addBindValue(first.id);
+        const bool got = q.exec() && q.next();
+        check(got && qAbs(q.value(0).toDouble() - 0.50) < 1e-9,
+              QStringLiteral("明细里存下了 0.50 的单价快照"));
+    }
+
+    // 调价：0.50 -> 0.90
+    Bag loaded;
+    QList<BagProcess> loadedPrices;
+    check(bagService.load(bag.id, &loaded, &loadedPrices) && loadedPrices.size() == 1,
+          QStringLiteral("读回书包单价"));
+    loadedPrices[0].price = 0.90;
+    check(bagService.save(&loaded, loadedPrices).ok, QStringLiteral("把单价改成 0.90"));
+
+    check(wageCentsOf(QStringLiteral("2025-06"), emp.id) == 500,
+          QStringLiteral("调价后历史工资仍是 10×0.50 = %1 分")
+              .arg(wageCentsOf(QStringLiteral("2025-06"), emp.id)));
+
+    const QList<OrderDetailView> view = orderService.detailView(first.id);
+    check(view.size() == 1 && qAbs(view.at(0).unitPrice - 0.50) < 1e-9
+              && qAbs(view.at(0).amount - 5.0) < 1e-9,
+          QStringLiteral("订单明细页用快照价 0.50 / 小计 5.00"));
+
+    bool listOk = false;
+    const QList<OrderSummary> summaries = orderService.listSummaries();
+    for (int i = 0; i < summaries.size(); ++i) {
+        if (summaries.at(i).id == first.id)
+            listOk = qAbs(summaries.at(i).totalAmount - 5.0) < 1e-9;
+    }
+    check(listOk, QStringLiteral("订单列表合计仍按 0.50 算（5.00）"));
+
+    // 新订单用新价
+    Order second;
+    second.bagId = bag.id;
+    second.floor = QStringLiteral("9F");
+    second.qty = 20;
+    second.orderDate = QStringLiteral("2025-06-02");
+
+    QList<OrderDetail> details2;
+    OrderDetail d2;
+    d2.empId = emp.id;
+    d2.processId = p.id;
+    d2.qty = 20;
+    d2.workDate = QStringLiteral("2025-06-11");
+    details2 << d2;
+    check(orderService.save(&second, details2).ok, QStringLiteral("按 0.90 保存第二张订单"));
+    check(wageCentsOf(QStringLiteral("2025-06"), emp.id) == 2300,
+          QStringLiteral("新明细用新价：500 + 20×0.90 = %1 分")
+              .arg(wageCentsOf(QStringLiteral("2025-06"), emp.id)));
+
+    // 同一书包、同一工序出现两个快照价 → 构成仍要拆成两行
+    QList<WageBreakdown> rows = service.breakdown(emp.id, QStringLiteral("2025-06"));
+    check(rows.size() == 2,
+          QStringLiteral("快照价不同的明细拆成 2 行构成（实际 %1）").arg(rows.size()));
+
+    bool eachRowConsistent = !rows.isEmpty();
+    for (int i = 0; i < rows.size(); ++i) {
+        const WageBreakdown &row = rows.at(i);
+        if (row.amountCents != qint64(row.totalQty) * qint64(qRound64(row.unitPrice * 100.0)))
+            eachRowConsistent = false;
+    }
+    check(eachRowConsistent, QStringLiteral("快照场景下每行仍满足「数量 × 单价 = 小计」"));
+
+    // 编辑订单 = 按编辑时的价重新快照
+    check(orderService.save(&first, details).ok, QStringLiteral("编辑第一张订单"));
+    check(wageCentsOf(QStringLiteral("2025-06"), emp.id) == 2700,
+          QStringLiteral("编辑即按 0.90 重算：10×0.90 + 20×0.90 = %1 分")
+              .arg(wageCentsOf(QStringLiteral("2025-06"), emp.id)));
+
+    rows = service.breakdown(emp.id, QStringLiteral("2025-06"));
+    check(rows.size() == 1 && rows.at(0).totalQty == 30
+              && qAbs(rows.at(0).unitPrice - 0.90) < 1e-9 && rows.at(0).amountCents == 2700,
+          QStringLiteral("重算后又合并成 1 行（30 件 × 0.90）"));
+}
+
 // 回归：空月份必须能从下拉里选到，且不显示「合计 0.00 元」
 void testWageMonthSelectorAndEmptyState()
 {
@@ -1278,6 +1515,18 @@ void testWageMonthSelectorAndEmptyState()
     check(combo && total && status, QStringLiteral("工资页控件就绪"));
     if (!combo || !total || !status)
         return;
+
+    // 构成表：工序 / 书包 / 数量 / 单价 / 小计
+    QTableWidget *breakdown =
+        window.findChild<QTableWidget *>(QStringLiteral("wageBreakdownTable"));
+    check(breakdown && breakdown->columnCount() == 5,
+          QStringLiteral("工资构成表 5 列（实际 %1 列）")
+              .arg(breakdown ? breakdown->columnCount() : -1));
+    if (breakdown && breakdown->columnCount() == 5) {
+        check(breakdown->horizontalHeaderItem(1)
+                  && breakdown->horizontalHeaderItem(1)->text() == QStringLiteral("书包"),
+              QStringLiteral("工资构成表第 2 列是「书包」"));
+    }
 
     const QStringList withData = service.months();
     QString emptyMonth;
@@ -1462,6 +1711,8 @@ int runSelfTest()
     testOrderTransactionRollback();
     testOrderPagination();
     testWageSummary();
+    testWageBreakdownMixedBags();
+    testPriceSnapshot();
     testWageMonthSelectorAndEmptyState();
     testChartAggregation();
     testChartPage();

@@ -22,7 +22,7 @@ QList<OrderDetail> OrderDetailDao::listByOrder(int orderId)
 
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
-        "SELECT id, order_id, emp_id, process_id, qty, work_date "
+        "SELECT id, order_id, emp_id, process_id, qty, work_date, COALESCE(unit_price, 0.0) "
         "FROM order_detail WHERE order_id = ? ORDER BY id"));
     q.addBindValue(orderId);
     if (!q.exec()) {
@@ -37,6 +37,7 @@ QList<OrderDetail> OrderDetailDao::listByOrder(int orderId)
         d.processId = q.value(3).toInt();
         d.qty = q.value(4).toInt();
         d.workDate = q.value(5).toString();
+        d.unitPrice = q.value(6).toDouble();
         result << d;
     }
     return result;
@@ -51,12 +52,14 @@ QList<OrderDetailView> OrderDetailDao::listViewByOrder(int orderId)
         return result;
     }
 
-    // 单价取该订单书包的 bag_process；没配价时 COALESCE 成 0，界面可据此提示
+    // 单价：明细自带的快照优先，没有快照时退回该订单书包的 bag_process 现价；
+    // 都没有时 COALESCE 成 0，界面可据此提示
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
         "SELECT d.id, d.order_id, d.emp_id, d.process_id, d.qty, d.work_date, "
         "       COALESCE(e.name, '(已删除)'), COALESCE(p.name, '(已删除)'), "
-        "       COALESCE(bp.price, 0.0), COALESCE(d.qty * bp.price, 0.0) "
+        "       COALESCE(d.unit_price, bp.price, 0.0), "
+        "       COALESCE(d.qty * COALESCE(d.unit_price, bp.price), 0.0) "
         "FROM order_detail d "
         "LEFT JOIN employee e ON e.id = d.emp_id "
         "LEFT JOIN process p ON p.id = d.process_id "
@@ -95,13 +98,14 @@ bool OrderDetailDao::insert(const OrderDetail &d)
 
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
-        "INSERT INTO order_detail(order_id, emp_id, process_id, qty, work_date) "
-        "VALUES (?, ?, ?, ?, ?)"));
+        "INSERT INTO order_detail(order_id, emp_id, process_id, qty, work_date, unit_price) "
+        "VALUES (?, ?, ?, ?, ?, ?)"));
     q.addBindValue(d.orderId);
     q.addBindValue(d.empId);
     q.addBindValue(d.processId);
     q.addBindValue(d.qty);
     q.addBindValue(d.workDate);
+    q.addBindValue(d.unitPrice);
     if (!q.exec()) {
         m_lastError = q.lastError().text();
         return false;

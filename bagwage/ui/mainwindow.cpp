@@ -4,7 +4,6 @@
 #include "ui/employeedialog.h"
 #include "ui/orderdialog.h"
 #include "ui/processdialog.h"
-#include "ui/placeholderpage.h"
 #include "db/dbmanager.h"
 #include "service/bagservice.h"
 #include "service/employeeservice.h"
@@ -67,14 +66,20 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("书包生产记账系统 — bagwage"));
     resize(1000, 640);
 
-    // 顶部信息条：库文件位置 + 已建表，方便一眼确认环境对不对
+    // 顶部信息条：保持一行能放下；完整路径和表名放进 tooltip，
+    // 否则长路径会把右边的「已建表」挤出窗口（截图时实测会被裁掉）。
+    const QString dbPath = QDir::toNativeSeparators(DatabaseManager::databasePath());
     QStringList tables = DatabaseManager::existingTables();
-    m_dbInfo->setText(QStringLiteral("数据库：%1　　已建表：%2")
-                          .arg(QDir::toNativeSeparators(DatabaseManager::databasePath()))
-                          .arg(tables.isEmpty() ? QStringLiteral("（无）")
-                                                : tables.join(QStringLiteral(", "))));
+    m_dbInfo->setText(QStringLiteral("数据库：%1　　|　　已建表 %2 张")
+                          .arg(QFileInfo(dbPath).fileName())
+                          .arg(tables.size()));
+    m_dbInfo->setToolTip(QStringLiteral("完整路径：%1\n已建表：%2")
+                             .arg(dbPath, tables.isEmpty()
+                                               ? QStringLiteral("（无）")
+                                               : tables.join(QStringLiteral(", "))));
     m_dbInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_dbInfo->setStyleSheet(QStringLiteral("color:#555; padding:4px;"));
+    m_dbInfo->setMinimumWidth(0);
 
     m_tabs->addTab(createEmployeePage(), QStringLiteral("员工"));
     m_tabs->addTab(createProcessPage(), QStringLiteral("工序"));
@@ -108,8 +113,11 @@ QWidget *MainWindow::createEmployeePage()
     m_employeeTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_employeeTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_employeeTable->verticalHeader()->setVisible(false);
-    m_employeeTable->horizontalHeader()->setStretchLastSection(true);
-    m_employeeTable->setColumnWidth(0, 60);
+    // 固定列宽，不拉伸「姓名」：只拉伸一列会把名字拉成几百像素宽，很难看。
+    m_employeeTable->horizontalHeader()->setStretchLastSection(false);
+    m_employeeTable->setColumnWidth(0, 70);
+    m_employeeTable->setColumnWidth(1, 320);
+    m_employeeTable->setColumnWidth(2, 160);
 
     QPushButton *addButton = new QPushButton(QStringLiteral("新增"), page);
     m_editButton = new QPushButton(QStringLiteral("编辑"), page);
@@ -362,18 +370,20 @@ QWidget *MainWindow::createWagePage()
     m_wageBreakdownTitle->setStyleSheet(QStringLiteral("color:#555;"));
 
     m_wageBreakdownTable = new QTableWidget(page);
-    m_wageBreakdownTable->setColumnCount(4);
+    m_wageBreakdownTable->setObjectName(QStringLiteral("wageBreakdownTable"));
+    m_wageBreakdownTable->setColumnCount(5);
     m_wageBreakdownTable->setHorizontalHeaderLabels(
-        QStringList() << QStringLiteral("工序") << QStringLiteral("数量")
-                      << QStringLiteral("单价（元）") << QStringLiteral("小计（元）"));
+        QStringList() << QStringLiteral("工序") << QStringLiteral("书包")
+                      << QStringLiteral("数量") << QStringLiteral("单价（元）")
+                      << QStringLiteral("小计（元）"));
     m_wageBreakdownTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_wageBreakdownTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_wageBreakdownTable->verticalHeader()->setVisible(false);
+    // 5 列全部按内容自适应，书包列吃掉剩余宽度：窗口变窄时也不会把
+    // 「小计」挤出可视区、逼用户拖横向滚动条（截图核过）。
     m_wageBreakdownTable->horizontalHeader()->setStretchLastSection(false);
-    m_wageBreakdownTable->setColumnWidth(0, 130);
-    m_wageBreakdownTable->setColumnWidth(1, 90);
-    m_wageBreakdownTable->setColumnWidth(2, 110);
-    m_wageBreakdownTable->setColumnWidth(3, 130);
+    m_wageBreakdownTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_wageBreakdownTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
 
     QGroupBox *breakdownGroup = new QGroupBox(QStringLiteral("工资构成"), page);
     QVBoxLayout *breakdownLayout = new QVBoxLayout(breakdownGroup);
@@ -402,16 +412,26 @@ QWidget *MainWindow::createWagePage()
     m_wageUnpricedGroup = new QGroupBox(QStringLiteral("未配置单价的明细（不计入总额）"), page);
     QVBoxLayout *unpricedLayout = new QVBoxLayout(m_wageUnpricedGroup);
     QLabel *unpricedHint = new QLabel(
-        QStringLiteral("这些明细所在的「书包 × 工序」没有单价，所以无法计算工资。"
-                       "请到「书包」页补齐单价后刷新。"), m_wageUnpricedGroup);
+        QStringLiteral("这些明细既没有保存过单价快照，它们所在的「书包 × 工序」现在也没有单价，"
+                       "所以无法计算工资。请到「书包」页补齐单价后刷新。"),
+        m_wageUnpricedGroup);
     unpricedHint->setWordWrap(true);
     unpricedHint->setStyleSheet(QStringLiteral("color:#b45309;"));
     unpricedLayout->addWidget(unpricedHint);
     unpricedLayout->addWidget(m_wageUnpricedTable);
     m_wageUnpricedGroup->setVisible(false);
 
+    // 单价口径写在界面上，避免有人以为看到的是「当时的价」或「现价」
+    QLabel *priceNote = new QLabel(
+        QStringLiteral("注：计件单价在保存订单时写成快照；之后调整书包单价不会改写历史工资，"
+                       "编辑订单会按编辑时的单价重新快照。"),
+        page);
+    priceNote->setWordWrap(true);
+    priceNote->setStyleSheet(QStringLiteral("color:#777;"));
+
     QVBoxLayout *layout = new QVBoxLayout(page);
     layout->addLayout(top);
+    layout->addWidget(priceNote);
     layout->addLayout(middle, 1);
     layout->addWidget(m_wageUnpricedGroup);
 
@@ -422,13 +442,6 @@ QWidget *MainWindow::createWagePage()
             this, SLOT(onWageSummarySelectionChanged()));
 
     return page;
-}
-
-QWidget *MainWindow::makePlaceholderPage(const QString &title,
-                                         const QString &summary,
-                                         const QStringList &todo)
-{
-    return new PlaceholderPage(title, summary, todo, this);
 }
 
 // ---------------------------------------------------------------- 员工
@@ -1313,19 +1326,20 @@ void MainWindow::loadWageBreakdown(int empId)
         const WageBreakdown &b = rows.at(i);
 
         m_wageBreakdownTable->setItem(i, 0, new QTableWidgetItem(b.processName));
+        m_wageBreakdownTable->setItem(i, 1, new QTableWidgetItem(b.bagName));
 
         QTableWidgetItem *qtyItem = new QTableWidgetItem(QString::number(b.totalQty));
         qtyItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        m_wageBreakdownTable->setItem(i, 1, qtyItem);
+        m_wageBreakdownTable->setItem(i, 2, qtyItem);
 
         QTableWidgetItem *priceItem =
             new QTableWidgetItem(QString::number(b.unitPrice, 'f', 2));
         priceItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        m_wageBreakdownTable->setItem(i, 2, priceItem);
+        m_wageBreakdownTable->setItem(i, 3, priceItem);
 
         QTableWidgetItem *amountItem =
             new QTableWidgetItem(WageService::formatCents(b.amountCents));
         amountItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        m_wageBreakdownTable->setItem(i, 3, amountItem);
+        m_wageBreakdownTable->setItem(i, 4, amountItem);
     }
 }

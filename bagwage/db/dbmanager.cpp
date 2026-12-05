@@ -143,7 +143,8 @@ bool DatabaseManager::ensureSchema(QString *error)
                "  emp_id     INTEGER NOT NULL REFERENCES employee(id),"
                "  process_id INTEGER NOT NULL REFERENCES process(id),"
                "  qty        INTEGER NOT NULL,"
-               "  work_date  TEXT NOT NULL)");
+               "  work_date  TEXT NOT NULL,"
+               "  unit_price REAL)");
 
     // 索引：为「按员工查订单」「月度工资」「订单明细回查」服务
     const QStringList idx = QStringList()
@@ -190,6 +191,31 @@ bool DatabaseManager::ensureSchema(QString *error)
             if (error)
                 *error = failed;
             return false;
+        }
+
+        // 轻量迁移：计件明细的单价快照。老库没有这列，补上后按「当前价」回填一次，
+        // 让历史工资在升级那一刻先对齐；之后调价不会再改写这些明细。
+        if (!ensureColumn(db, QStringLiteral("order_detail"), QStringLiteral("unit_price"),
+                          QStringLiteral("REAL"), &failed)) {
+            if (error)
+                *error = failed;
+            return false;
+        }
+        {
+            // 只在 NULL 时回填：已有的快照（含 0.00 这种真实价）不会被覆盖
+            QSqlQuery backfill(db);
+            if (!backfill.exec(QStringLiteral(
+                    "UPDATE order_detail SET unit_price = ("
+                    "  SELECT bp.price FROM orders o "
+                    "  JOIN bag_process bp ON bp.bag_id = o.bag_id "
+                    "                    AND bp.process_id = order_detail.process_id "
+                    "  WHERE o.id = order_detail.order_id) "
+                    "WHERE unit_price IS NULL"))) {
+                if (error)
+                    *error = backfill.lastError().text()
+                             + QStringLiteral(" | 回填 order_detail.unit_price");
+                return false;
+            }
         }
 
         if (!tx.commit()) {

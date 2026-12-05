@@ -53,7 +53,10 @@ struct OrderDetail
     int     empId = 0;
     int     processId = 0;
     int     qty = 0;
-    QString workDate;   // 'yyyy-MM-dd'
+    QString workDate;          // 'yyyy-MM-dd'
+    // 保存订单那一刻的计件单价快照。由 OrderService::save() 在写入前填好，
+    // 之后调整书包单价不会改写这条明细的金额；0 只出现在老数据/直接写库的行里。
+    double  unitPrice = 0.0;
 };
 
 // 引用校验时给用户看的「被谁引用」
@@ -101,18 +104,19 @@ struct OrderDetailView
 
 // ---- 工资核算 ----
 
-// 一条计件明细（已带上员工/工序/书包名和该书包的单价）
+// 一条计件明细（已带上员工/工序/书包名和这条明细的单价）
 struct WageDetailLine
 {
     int     empId = 0;
     QString empName;
     int     processId = 0;
     QString processName;
+    int     bagId = 0;         // 订单用的是哪款书包
     QString bagName;
     QString workDate;
     int     qty = 0;
-    double  unitPrice = 0.0;
-    bool    priced = false;   // false = 这款书包没给这道工序配单价
+    double  unitPrice = 0.0;   // 快照价优先，没有快照时退回书包当前价
+    bool    priced = false;    // false = 既没有快照，这款书包也没给这道工序配单价
 };
 
 // 员工月度汇总（金额以「分」为单位，避免浮点误差）
@@ -125,11 +129,15 @@ struct WageSummary
     qint64  totalCents = 0;
 };
 
-// 员工某月的构成：按工序聚合
+// 员工某月的构成：按「工序 × 书包 × 单价」聚合
+// 同一道工序做过不同书包、或单价变过快照，会各占一行，
+// 以保证每行都满足「小计 = 数量 × 单价」。
 struct WageBreakdown
 {
     int     processId = 0;
     QString processName;
+    int     bagId = 0;
+    QString bagName;
     int     totalQty = 0;
     double  unitPrice = 0.0;
     qint64  amountCents = 0;

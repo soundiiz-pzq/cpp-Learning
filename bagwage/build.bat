@@ -8,8 +8,20 @@ REM ------------------------------------------------------------------
 chcp 65001 >nul
 setlocal
 
-REM Put Qt 5.9.1 first so we never pick up the Qt 6 DLLs from msys64
-set PATH=D:\Qt5.9.1\5.9.1\mingw53_32\bin;D:\Qt5.9.1\Tools\mingw530_32\bin;%PATH%
+REM Toolchain roots. Override with BAGWAGE_QTDIR / BAGWAGE_MINGW on other machines.
+if not defined BAGWAGE_QTDIR set "BAGWAGE_QTDIR=D:\Qt5.9.1\5.9.1\mingw53_32"
+if not defined BAGWAGE_MINGW set "BAGWAGE_MINGW=D:\Qt5.9.1\Tools\mingw530_32"
+
+REM Put the Qt bin first so we never pick up the Qt 6 DLLs from msys64
+set "PATH=%BAGWAGE_QTDIR%\bin;%BAGWAGE_MINGW%\bin;%PATH%"
+
+where qmake.exe >nul 2>nul
+if errorlevel 1 (
+    echo qmake.exe not found. Point the variables at your Qt 5 kit, e.g.
+    echo   set BAGWAGE_QTDIR=C:\Qt\5.9.1\mingw53_32
+    echo   set BAGWAGE_MINGW=C:\Qt\Tools\mingw530_32
+    exit /b 1
+)
 
 cd /d "%~dp0"
 
@@ -28,7 +40,7 @@ if not exist bagwage.exe (
     call :build
     if errorlevel 1 exit /b 1
 )
-bagwage.exe %2 %3
+"%~dp0bagwage.exe" %2 %3
 exit /b %errorlevel%
 
 :test
@@ -36,7 +48,7 @@ call :build
 if errorlevel 1 exit /b 1
 echo.
 echo Running self test ...
-bagwage.exe --selftest
+"%~dp0bagwage.exe" --selftest
 if errorlevel 1 (
     echo.
     echo SELF TEST FAILED - see the [FAIL] lines above.
